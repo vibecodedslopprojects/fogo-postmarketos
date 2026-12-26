@@ -1,0 +1,98 @@
+diff --git a/drivers/bluetooth/hci_qca.c b/drivers/bluetooth/hci_qca.c
+index 475d0ecd3..f6416f65e 100644
+--- a/drivers/bluetooth/hci_qca.c
++++ b/drivers/bluetooth/hci_qca.c
+@@ -892,7 +892,7 @@ static int qca_recv_event(struct hci_dev *hdev, struct sk_buff *skb)
+ 		 * vendor command).
+ 		 */
+ 
+-		if (hdr->evt == HCI_EV_VENDOR)
++		if (hdr->evt == HCI_EV_VENDOR || hdr->evt == HCI_EV_CMD_COMPLETE)
+ 			complete(&qca->drop_ev_comp);
+ 
+ 		kfree_skb(skb);
+@@ -1030,7 +1030,9 @@ static int qca_set_baudrate(struct hci_dev *hdev, uint8_t baudrate)
+ 		      msecs_to_jiffies(CMD_TRANS_TIMEOUT_MS));
+ 
+ 	/* Give the controller time to process the request */
+-	if (qca_is_wcn399x(qca_soc_type(hu)))
++	if (qca_soc_type(hu) == QCA_WCN3990)
++		usleep_range(1000, 1500);
++	else if (qca_is_wcn399x(qca_soc_type(hu)))
+ 		msleep(10);
+ 	else
+ 		msleep(300);
+@@ -1155,13 +1157,11 @@ static int qca_set_speed(struct hci_uart *hu, enum qca_speed_type speed_type)
+ 
+ 		host_set_baudrate(hu, speed);
+ 
+-error:
+-		if (qca_is_wcn399x(soc_type))
+-			hci_uart_set_flow_control(hu, false);
+-
+ 		if (soc_type == QCA_WCN3990) {
+ 			/* Wait for the controller to send the vendor event
+-			 * for the baudrate change command.
++			 * for the baudrate change command. Keep RX running
++			 * at the new rate while waiting; re-enable flow
++			 * control only after the event has landed.
+ 			 */
+ 			if (!wait_for_completion_timeout(&qca->drop_ev_comp,
+ 						 msecs_to_jiffies(100))) {
+@@ -1169,9 +1169,13 @@ static int qca_set_speed(struct hci_uart *hu, enum qca_speed_type speed_type)
+ 					   "Failed to change controller baudrate\n");
+ 				ret = -ETIMEDOUT;
+ 			}
++		}
+ 
++error:
++		if (qca_is_wcn399x(soc_type))
++			hci_uart_set_flow_control(hu, false);
++		if (soc_type == QCA_WCN3990)
+ 			clear_bit(QCA_DROP_VENDOR_EVENT, &qca->flags);
+-		}
+ 	}
+ 
+ 	return ret;
+diff --git a/net/bluetooth/hci_event.c b/net/bluetooth/hci_event.c
+index 4e8911501..75b4cf670 100644
+--- a/net/bluetooth/hci_event.c
++++ b/net/bluetooth/hci_event.c
+@@ -591,9 +591,7 @@ static void hci_cc_read_local_commands(struct hci_dev *hdev,
+ 	if (rp->status)
+ 		return;
+ 
+-	if (hci_dev_test_flag(hdev, HCI_SETUP) ||
+-	    hci_dev_test_flag(hdev, HCI_CONFIG))
+-		memcpy(hdev->commands, rp->commands, sizeof(hdev->commands));
++	memcpy(hdev->commands, rp->commands, sizeof(hdev->commands));
+ }
+ 
+ static void hci_cc_read_auth_payload_timeout(struct hci_dev *hdev,
+diff --git a/net/bluetooth/hci_request.c b/net/bluetooth/hci_request.c
+index 9da32a120..c06efa12a 100644
+--- a/net/bluetooth/hci_request.c
++++ b/net/bluetooth/hci_request.c
+@@ -1238,8 +1238,9 @@ void __hci_req_update_scan_rsp_data(struct hci_request *req, u8 instance)
+ 		cp.operation = LE_SET_ADV_DATA_OP_COMPLETE;
+ 		cp.frag_pref = LE_SET_ADV_DATA_NO_FRAG;
+ 
+-		hci_req_add(req, HCI_OP_LE_SET_EXT_SCAN_RSP_DATA, sizeof(cp),
+-			    &cp);
++		hci_req_add(req, HCI_OP_LE_SET_EXT_SCAN_RSP_DATA,
++			    offsetof(struct hci_cp_le_set_ext_scan_rsp_data,
++				     data) + len, &cp);
+ 	} else {
+ 		struct hci_cp_le_set_scan_rsp_data cp;
+ 
+@@ -1381,7 +1382,9 @@ void __hci_req_update_adv_data(struct hci_request *req, u8 instance)
+ 		cp.operation = LE_SET_ADV_DATA_OP_COMPLETE;
+ 		cp.frag_pref = LE_SET_ADV_DATA_NO_FRAG;
+ 
+-		hci_req_add(req, HCI_OP_LE_SET_EXT_ADV_DATA, sizeof(cp), &cp);
++		hci_req_add(req, HCI_OP_LE_SET_EXT_ADV_DATA,
++			    offsetof(struct hci_cp_le_set_ext_adv_data, data) +
++			    len, &cp);
+ 	} else {
+ 		struct hci_cp_le_set_adv_data cp;
+ 

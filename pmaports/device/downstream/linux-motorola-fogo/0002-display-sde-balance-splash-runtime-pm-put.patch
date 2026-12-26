@@ -1,0 +1,46 @@
+diff --git a/techpack/display/msm/sde/sde_kms.c b/techpack/display/msm/sde/sde_kms.c
+index bc344a527..18f701ed9 100644
+--- a/techpack/display/msm/sde/sde_kms.c
++++ b/techpack/display/msm/sde/sde_kms.c
+@@ -1287,7 +1287,10 @@ static void _sde_kms_release_splash_resource(struct sde_kms *sde_kms,
+ 				SDE_POWER_HANDLE_ENABLE_BUS_AB_QUOTA,
+ 				phandle->ib_quota[i]);
+ 
+-		pm_runtime_put_sync(sde_kms->dev->dev);
++		if (!sde_kms->splash_pm_hold_released) {
++			sde_kms->splash_pm_hold_released = true;
++			pm_runtime_put_sync(sde_kms->dev->dev);
++		}
+ 	}
+ }
+ 
+@@ -2234,7 +2237,8 @@ static int sde_kms_postinit(struct msm_kms *kms)
+ 			SDE_POWER_EVENT_PRE_DISABLE,
+ 			sde_kms_handle_power_event, sde_kms, "kms");
+ 
+-	if (sde_kms->splash_data.num_splash_displays) {
++	if (sde_kms->splash_data.num_splash_displays ||
++			sde_kms->splash_pm_hold_released) {
+ 		SDE_DEBUG("Skipping MDP Resources disable\n");
+ 	} else {
+ 		for (i = 0; i < SDE_POWER_HANDLE_DBUS_ID_MAX; i++)
+@@ -2242,6 +2246,7 @@ static int sde_kms_postinit(struct msm_kms *kms)
+ 				SDE_POWER_HANDLE_ENABLE_BUS_AB_QUOTA,
+ 				SDE_POWER_HANDLE_ENABLE_BUS_IB_QUOTA);
+ 
++		sde_kms->splash_pm_hold_released = true;
+ 		pm_runtime_put_sync(sde_kms->dev->dev);
+ 	}
+ 
+diff --git a/techpack/display/msm/sde/sde_kms.h b/techpack/display/msm/sde/sde_kms.h
+index 232288007..9e6c809e1 100644
+--- a/techpack/display/msm/sde/sde_kms.h
++++ b/techpack/display/msm/sde/sde_kms.h
+@@ -283,6 +283,7 @@ struct sde_kms {
+ 	struct sde_rm rm;
+ 	bool rm_init;
+ 	struct sde_splash_data splash_data;
++	bool splash_pm_hold_released;
+ 	struct sde_hw_vbif *hw_vbif[VBIF_MAX];
+ 	struct sde_hw_mdp *hw_mdp;
+ 	struct sde_hw_uidle *hw_uidle;

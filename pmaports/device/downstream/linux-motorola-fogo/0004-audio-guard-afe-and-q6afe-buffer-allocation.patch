@@ -1,0 +1,145 @@
+diff --git a/techpack/audio/asoc/msm-pcm-afe-v2.c b/techpack/audio/asoc/msm-pcm-afe-v2.c
+index 3fbb26f00..ec5bce05d 100644
+--- a/techpack/audio/asoc/msm-pcm-afe-v2.c
++++ b/techpack/audio/asoc/msm-pcm-afe-v2.c
+@@ -764,10 +764,21 @@ static int msm_afe_hw_params(struct snd_pcm_substream *substream,
+ 	struct snd_dma_buffer *dma_buf = &substream->dma_buffer;
+ 	struct pcm_afe_info *prtd = runtime->private_data;
+ 	struct afe_audio_buffer *buf;
++	unsigned int periods, buf_bytes, period_bytes;
++	size_t alloc_bytes;
+ 	int dir, rc;
+ 
+ 	pr_debug("%s:\n", __func__);
+ 
++	if (!prtd || !prtd->audio_client)
++		return -ENODEV;
++
++	periods = params_periods(params);
++	buf_bytes = params_buffer_bytes(params);
++	if (!periods || !buf_bytes)
++		return -EINVAL;
++	period_bytes = DIV_ROUND_UP(buf_bytes, periods);
++
+ 	mutex_lock(&prtd->lock);
+ 	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK)
+ 		dir = IN;
+@@ -776,14 +787,10 @@ static int msm_afe_hw_params(struct snd_pcm_substream *substream,
+ 
+ 	rc = q6afe_audio_client_buf_alloc_contiguous(dir,
+ 		prtd->audio_client,
+-		(params_buffer_bytes(params) / params_periods(params)),
+-		params_periods(params));
+-	pr_debug("params_buffer_bytes(params) = %d\n",
+-			(params_buffer_bytes(params)));
+-	pr_debug("params_periods(params) = %d\n",
+-			(params_periods(params)));
+-	pr_debug("params_periodsize(params) = %d\n",
+-		(params_buffer_bytes(params) / params_periods(params)));
++		period_bytes, periods);
++	pr_debug("params_buffer_bytes(params) = %u\n", buf_bytes);
++	pr_debug("params_periods(params) = %u\n", periods);
++	pr_debug("params_periodsize(params) = %u\n", period_bytes);
+ 
+ 	if (rc < 0) {
+ 		pr_err("Audio Start: Buffer Allocation failed rc = %d\n", rc);
+@@ -792,7 +799,17 @@ static int msm_afe_hw_params(struct snd_pcm_substream *substream,
+ 	}
+ 	buf = prtd->audio_client->port[dir].buf;
+ 
+-	if (buf == NULL || buf[0].data == NULL) {
++	if (buf == NULL || buf[0].data == NULL || buf[0].dma_buf == NULL) {
++		pr_err("%s: invalid audio buffer\n", __func__);
++		mutex_unlock(&prtd->lock);
++		return -ENOMEM;
++	}
++
++	alloc_bytes = (size_t)prtd->audio_client->port[dir].max_buf_cnt *
++		      buf[0].size;
++	if (alloc_bytes < buf_bytes) {
++		pr_err("%s: buffer too small (%zu < %u)\n", __func__,
++		       alloc_bytes, buf_bytes);
+ 		mutex_unlock(&prtd->lock);
+ 		return -ENOMEM;
+ 	}
+@@ -804,7 +821,7 @@ static int msm_afe_hw_params(struct snd_pcm_substream *substream,
+ 	dma_buf->area = buf[0].data;
+ 	dma_buf->addr = buf[0].phys;
+ 
+-	dma_buf->bytes = params_buffer_bytes(params);
++	dma_buf->bytes = buf_bytes;
+ 
+ 	if (!dma_buf->area) {
+ 		pr_err("%s:MSM AFE physical memory allocation failed\n",
+@@ -813,7 +830,7 @@ static int msm_afe_hw_params(struct snd_pcm_substream *substream,
+ 		return -ENOMEM;
+ 	}
+ 
+-	memset(dma_buf->area, 0,  params_buffer_bytes(params));
++	memset(dma_buf->area, 0, buf_bytes);
+ 
+ 	prtd->dma_addr = (phys_addr_t) dma_buf->addr;
+ 
+diff --git a/techpack/audio/dsp/q6afe.c b/techpack/audio/dsp/q6afe.c
+index 7cb45d09e..8e6ebf4cf 100644
+--- a/techpack/audio/dsp/q6afe.c
++++ b/techpack/audio/dsp/q6afe.c
+@@ -8080,21 +8080,46 @@ int q6afe_audio_client_buf_alloc_contiguous(unsigned int dir,
+ 	int rc = 0;
+ 	struct afe_audio_buffer *buf;
+ 	size_t len;
++	size_t total;
+ 
+ 	if (!(ac) || ((dir != IN) && (dir != OUT))) {
+ 		pr_err("%s: ac %pK dir %d\n", __func__, ac, dir);
+ 		return -EINVAL;
+ 	}
+ 
++	if (!bufsz || !bufcnt || bufsz > (UINT_MAX / bufcnt)) {
++		pr_err("%s: invalid buffer geometry bufsz[%u] bufcnt[%u]\n",
++			__func__, bufsz, bufcnt);
++		return -EINVAL;
++	}
++	total = (size_t)bufsz * bufcnt;
++
+ 	pr_debug("%s: bufsz[%d]bufcnt[%d]\n",
+ 			__func__,
+ 			bufsz, bufcnt);
+ 
++	mutex_lock(&ac->cmd_lock);
+ 	if (ac->port[dir].buf) {
+-		pr_debug("%s: buffer already allocated\n", __func__);
+-		return 0;
++		buf = ac->port[dir].buf;
++		if (ac->port[dir].max_buf_cnt == bufcnt &&
++		    buf[0].size == bufsz && buf[0].data &&
++		    buf[0].dma_buf) {
++			mutex_unlock(&ac->cmd_lock);
++			pr_debug("%s: buffer already allocated with matching geometry\n",
++				 __func__);
++			return 0;
++		}
++		mutex_unlock(&ac->cmd_lock);
++		pr_debug("%s: buffer geometry changed (old %u x %u, new %u x %u), reallocating\n",
++			 __func__, ac->port[dir].buf[0].size,
++			 ac->port[dir].max_buf_cnt, bufsz, bufcnt);
++		q6afe_audio_client_buf_free_contiguous(dir, ac);
++		mutex_lock(&ac->cmd_lock);
++		if (ac->port[dir].buf) {
++			mutex_unlock(&ac->cmd_lock);
++			return -EBUSY;
++		}
+ 	}
+-	mutex_lock(&ac->cmd_lock);
+ 	buf = kzalloc(((sizeof(struct afe_audio_buffer))*bufcnt),
+ 			GFP_KERNEL);
+ 
+@@ -8107,7 +8132,7 @@ int q6afe_audio_client_buf_alloc_contiguous(unsigned int dir,
+ 	ac->port[dir].buf = buf;
+ 
+ 	rc = msm_audio_ion_alloc(&buf[0].dma_buf,
+-				bufsz * bufcnt,
++				total,
+ 				&buf[0].phys, &len,
+ 				&buf[0].data);
+ 	if (rc) {

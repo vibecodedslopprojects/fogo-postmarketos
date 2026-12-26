@@ -1,0 +1,171 @@
+diff --git a/arch/arm64/boot/dts/vendor/qcom/fogo-charger.dtsi b/arch/arm64/boot/dts/vendor/qcom/fogo-charger.dtsi
+index a44c3ae76..4c80654ef 100644
+--- a/arch/arm64/boot/dts/vendor/qcom/fogo-charger.dtsi
++++ b/arch/arm64/boot/dts/vendor/qcom/fogo-charger.dtsi
+@@ -63,6 +63,8 @@
+ 			   "soh";
+ 	qcom,fcc-max-ua = <4000000>;
+ 	qcom,fv-max-uv = <4520000>;
++	qcom,step-charging-enable;
++	qcom,sw-jeita-enable;
+ 	qcom,dcp-curr-max = <2000000>;
+ 	qcom,cdp-curr-max = <1000000>;
+ 	qcom,otg-cl-ua = <1500000>;
+diff --git a/arch/arm64/boot/dts/vendor/qcom/qg-batterydata-qf50-atl-5000mah.dtsi b/arch/arm64/boot/dts/vendor/qcom/qg-batterydata-qf50-atl-5000mah.dtsi
+index 216c7d812..60859c766 100644
+--- a/arch/arm64/boot/dts/vendor/qcom/qg-batterydata-qf50-atl-5000mah.dtsi
++++ b/arch/arm64/boot/dts/vendor/qcom/qg-batterydata-qf50-atl-5000mah.dtsi
+@@ -12,6 +12,27 @@ qcom,qf50-atl-5000mah {
+     qcom,battery-type = "QF50-ATL-5000mah";
+     qcom,qg-batt-profile-ver = <100>;
+ 
++	/* SW JEITA / step charging (deci-degC, uV, uA) */
++	qcom,jeita-fcc-ranges = <0    100  1000000
++				101  200  3000000
++				201  420  4000000
++				421  434  3000000
++				435  450  2000000
++				451  550  1000000>;
++	qcom,jeita-fv-ranges = <0    100  4250000
++			       101  200  4460000
++			       201  420  4520000
++			       421  434  4460000
++			       435  450  4400000
++			       451  550  4050000>;
++	qcom,step-chg-ranges = <3600000  4300000  4000000
++				4300001  4420000  3000000
++				4420001  4520000  2000000>;
++	qcom,ocv-based-step-chg;
++	qcom,step-jeita-hysteresis = <10 10>;
++	qcom,jeita-soft-fcc-ua = <2000000 2000000>;
++	qcom,jeita-soft-fv-uv = <4520000 4050000>;
++
+ 	qcom,fcc1-temp-lut {
+ 		qcom,lut-col-legend = <0 10 25 40 50>;
+ 		qcom,lut-data = <4855 5051 5096 5117 5127>;
+diff --git a/arch/arm64/boot/dts/vendor/qcom/qg-batterydata-qf50-swd-5000mah.dtsi b/arch/arm64/boot/dts/vendor/qcom/qg-batterydata-qf50-swd-5000mah.dtsi
+index 732ddd76a..bb1895ed2 100644
+--- a/arch/arm64/boot/dts/vendor/qcom/qg-batterydata-qf50-swd-5000mah.dtsi
++++ b/arch/arm64/boot/dts/vendor/qcom/qg-batterydata-qf50-swd-5000mah.dtsi
+@@ -12,6 +12,27 @@ qcom,qf50-swd-5000mah {
+     qcom,battery-type = "QF50-SWD-5000mah";
+     qcom,qg-batt-profile-ver = <100>;
+ 
++	/* SW JEITA / step charging (deci-degC, uV, uA) */
++	qcom,jeita-fcc-ranges = <0    100  1000000
++				101  200  3000000
++				201  420  4000000
++				421  434  3000000
++				435  450  2000000
++				451  550  1000000>;
++	qcom,jeita-fv-ranges = <0    100  4250000
++			       101  200  4460000
++			       201  420  4520000
++			       421  434  4460000
++			       435  450  4400000
++			       451  550  4050000>;
++	qcom,step-chg-ranges = <3600000  4300000  4000000
++				4300001  4420000  3000000
++				4420001  4520000  2000000>;
++	qcom,ocv-based-step-chg;
++	qcom,step-jeita-hysteresis = <10 10>;
++	qcom,jeita-soft-fcc-ua = <2000000 2000000>;
++	qcom,jeita-soft-fv-uv = <4520000 4050000>;
++
+ 	qcom,fcc1-temp-lut {
+ 		qcom,lut-col-legend = <0 10 25 40 50>;
+ 		qcom,lut-data = <4870 5065 5123 5140 5153>;
+diff --git a/drivers/power/supply/qcom/battery.c b/drivers/power/supply/qcom/battery.c
+index c2fd21158..54cd56d15 100644
+--- a/drivers/power/supply/qcom/battery.c
++++ b/drivers/power/supply/qcom/battery.c
+@@ -1283,6 +1283,9 @@ static bool is_batt_available(struct pl_data *chip)
+ 	if (!chip->batt_psy)
+ 		chip->batt_psy = power_supply_get_by_name("battery");
+ 
++	if (!chip->batt_psy)
++		chip->batt_psy = power_supply_get_by_name("qcom_battery");
++
+ 	if (!chip->batt_psy)
+ 		return false;
+ 
+@@ -1624,9 +1627,10 @@ static int pl_disable_vote_callback(struct votable *votable,
+ 						rc);
+ 			}
+ 
+-			/* main psy gets all share */
+-			vote(chip->fcc_main_votable, MAIN_FCC_VOTER, true,
+-								total_fcc_ua);
++			/* main psy gets all share; skip if FCC has no valid vote yet */
++			if (total_fcc_ua >= 0)
++				vote(chip->fcc_main_votable, MAIN_FCC_VOTER, true,
++									total_fcc_ua);
+ 			cp_ilim = total_fcc_ua - get_effective_result_locked(
+ 							chip->fcc_main_votable);
+ 			if (cp_ilim > 0)
+@@ -2008,7 +2012,8 @@ static int pl_notifier_call(struct notifier_block *nb,
+ 		return NOTIFY_OK;
+ 
+ 	if ((strcmp(psy->desc->name, "parallel") == 0)
+-		|| (strcmp(psy->desc->name, "battery") == 0))
++		|| (strcmp(psy->desc->name, "battery") == 0)
++		|| (strcmp(psy->desc->name, "qcom_battery") == 0))
+ 		schedule_delayed_work(&chip->status_change_work, 0);
+ 
+ 	return NOTIFY_OK;
+diff --git a/drivers/power/supply/qcom/qpnp-qg.c b/drivers/power/supply/qcom/qpnp-qg.c
+index 13695b92c..703e5d5db 100644
+--- a/drivers/power/supply/qcom/qpnp-qg.c
++++ b/drivers/power/supply/qcom/qpnp-qg.c
+@@ -308,6 +308,8 @@ static bool is_batt_available(struct qpnp_qg *chip)
+ 		return true;
+ 
+ 	chip->batt_psy = power_supply_get_by_name("battery");
++	if (!chip->batt_psy)
++		chip->batt_psy = power_supply_get_by_name("qcom_battery");
+ 	if (!chip->batt_psy)
+ 		return false;
+ 
+@@ -2739,6 +2741,7 @@ static int qg_notifier_cb(struct notifier_block *nb,
+ 		return NOTIFY_OK;
+ 
+ 	if ((strcmp(psy->desc->name, "battery") == 0)
++		|| (strcmp(psy->desc->name, "qcom_battery") == 0)
+ 		|| (strcmp(psy->desc->name, "parallel") == 0)
+ 		|| (strcmp(psy->desc->name, "usb") == 0)
+ 		|| (strcmp(psy->desc->name, "dc") == 0)
+diff --git a/drivers/power/supply/qcom/smb5-lib.c b/drivers/power/supply/qcom/smb5-lib.c
+index 10d31d446..458d08833 100644
+--- a/drivers/power/supply/qcom/smb5-lib.c
++++ b/drivers/power/supply/qcom/smb5-lib.c
+@@ -2488,6 +2488,8 @@ static bool is_mmi_charge_full(struct smb_charger *chg)
+ 
+ 	if (!mmi_batt_psy) {
+ 		mmi_batt_psy = power_supply_get_by_name("battery");
++		if (!mmi_batt_psy)
++			mmi_batt_psy = power_supply_get_by_name("qcom_battery");
+ 		if (!mmi_batt_psy) {
+ 			smblib_err(chg, "Couldn't get mmi batt prop\n");
+ 			return false;
+diff --git a/drivers/power/supply/qcom/step-chg-jeita.c b/drivers/power/supply/qcom/step-chg-jeita.c
+index 091295d17..355f46293 100644
+--- a/drivers/power/supply/qcom/step-chg-jeita.c
++++ b/drivers/power/supply/qcom/step-chg-jeita.c
+@@ -98,6 +98,9 @@ static bool is_batt_available(struct step_chg_info *chip)
+ 	if (!chip->batt_psy)
+ 		chip->batt_psy = power_supply_get_by_name("battery");
+ 
++	if (!chip->batt_psy)
++		chip->batt_psy = power_supply_get_by_name("qcom_battery");
++
+ 	if (!chip->batt_psy)
+ 		return false;
+ 
+@@ -1001,6 +1004,7 @@ static int step_chg_notifier_call(struct notifier_block *nb,
+ 		return NOTIFY_OK;
+ 
+ 	if ((strcmp(psy->desc->name, "battery") == 0)
++			|| (strcmp(psy->desc->name, "qcom_battery") == 0)
+ 			|| (strcmp(psy->desc->name, "usb") == 0)) {
+ 		__pm_stay_awake(chip->step_chg_ws);
+ 		schedule_delayed_work(&chip->status_change_work, 0);

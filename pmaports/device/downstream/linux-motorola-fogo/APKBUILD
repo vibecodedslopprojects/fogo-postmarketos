@@ -1,0 +1,137 @@
+# Kernel config based on: arch/arm64/configs/vendor/holi-qgki_defconfig,
+# vendor/ext_config/lineage_moto-holi.config,
+# vendor/ext_config/moto-holi-fogo.config and pmOS bring-up overrides.
+# Reference: <https://nura.eco/vendorkernel>
+maintainer=""
+pkgname=linux-motorola-fogo
+pkgver=5.4.302
+pkgrel=6
+pkgdesc="Motorola Moto G 5G (2024) kernel fork"
+arch="aarch64"
+url="https://github.com/LineageOS/android_kernel_motorola_sm6375"
+license="GPL-2.0-only"
+makedepends="
+	android-tools-mkdtboimg
+	bash
+	bc
+	bison
+	clang18
+	devicepkg-dev
+	elfutils-dev
+	findutils
+	flex
+	lld18
+	linux-headers
+	llvm18
+	openssl-dev
+	pahole
+	perl
+	python3
+	"
+_repository="android_kernel_motorola_sm6375"
+_commit="c95c72eabbb837b13ce2f4c7bb0b82f96c05eb10"
+source="
+	$pkgname-$_commit.tar.gz::https://github.com/LineageOS/$_repository/archive/$_commit.tar.gz
+	config-${pkgname#linux-}.$arch
+	0001-power-supply-qpnp-smb5-mark-battery-supply.patch
+	0002-display-sde-balance-splash-runtime-pm-put.patch
+	0003-icnss2-wcn3990-wlan-firmware-bringup.patch
+	0004-audio-guard-afe-and-q6afe-buffer-allocation.patch
+	0005-rmnet-ipa-associate-netdev-with-ipa-device.patch
+	0006-sound-control-synthesize-zero-on-unreadable-elements.patch
+	0007-usb-gadget-configfs-fix-android-work-teardown.patch
+	0008-power-supply-fix-qcom-battery-psy-lookup-and-add-fogo-jeita.patch
+	0009-bluetooth-qca-wcn3990-fogo-fixes.patch
+	0010-tty-msm-geni-serial-fix-baud-change-rx-timeout.patch
+	0011-arm64-dts-fogo-add-wcn3990-bluetooth-serdev.patch
+	0012-qcacld-fogo-probe-debug-instrumentation.patch
+	"
+builddir="$srcdir/$_repository-$_commit"
+options="
+	!check
+	!strip
+	!tracedeps
+	pmb:cross-native
+	"
+_outdir="out"
+_carch="arm64"
+_flavor="${pkgname#linux-}"
+_config="config-${pkgname#linux-}.$arch"
+
+# Alpine's clang18/lld18/llvm18 packages only provide version-suffixed
+# binaries, while the kernel expects unsuffixed names when LLVM=1.
+_setup_llvm() {
+	mkdir -p "$srcdir/clang-bin"
+	ln -sf /usr/bin/clang-18 "$srcdir/clang-bin/clang"
+	ln -sf /usr/bin/clang++-18 "$srcdir/clang-bin/clang++"
+	ln -sf /usr/lib/llvm18/bin/ld.lld "$srcdir/clang-bin/ld.lld"
+	for _tool in ar as nm objcopy objdump readelf size strip; do
+		ln -sf "/usr/bin/llvm18-$_tool" "$srcdir/clang-bin/llvm-$_tool"
+	done
+	# BusyBox dirname only accepts a single argument, but the camera
+	# techpack Makefile passes all header paths to dirname at once.
+	cat > "$srcdir/clang-bin/dirname" <<-'EOF'
+	#!/bin/sh
+	[ "$1" = "--" ] && shift
+	for _arg in "$@"; do
+		/bin/busybox dirname "$_arg" || exit 1
+	done
+	EOF
+	chmod +x "$srcdir/clang-bin/dirname"
+	export PATH="$srcdir/clang-bin:$PATH"
+	export LLVM=1
+}
+
+prepare() {
+	default_prepare
+	_setup_llvm
+	REPLACE_GCCH=0
+	. downstreamkernel_prepare
+}
+
+build() {
+	_setup_llvm
+	unset LDFLAGS
+	# Limit parallelism to avoid running out of RAM on small build hosts.
+	make -C "$builddir" O="$_outdir" ARCH="$_carch" -j4 \
+		KBUILD_BUILD_VERSION="$((pkgrel + 1))-postmarketOS" \
+		Image modules dtbs
+}
+
+package() {
+	_setup_llvm
+	KERNEL_IMAGE_NAME="Image" downstreamkernel_package \
+		"$builddir" "$pkgdir" "$_carch" "$_flavor" "$_outdir"
+
+	install -Dm644 \
+		"$builddir/$_outdir/arch/$_carch/boot/dts/vendor/qcom/blair-moto-fogo-base.dtb" \
+		"$pkgdir/boot/dtbs/qcom/blair-moto-fogo-base.dtb"
+
+	mkdir -p "$pkgdir/boot"
+	mkdtboimg create "$pkgdir/boot/dtbo.img" --page_size=4096 \
+		"$builddir/$_outdir/arch/$_carch/boot/dts/vendor/qcom/blair-fogo-evb-overlay.dtbo"
+
+	make -C "$builddir" O="$_outdir" ARCH="$_carch" \
+		INSTALL_MOD_PATH="$pkgdir/usr" INSTALL_MOD_STRIP=1 \
+		modules_install
+
+	rm -f "$pkgdir"/usr/lib/modules/*/build \
+		"$pkgdir"/usr/lib/modules/*/source
+}
+
+sha512sums="
+0d86dca48dca9784ff3a78e5346b8e4c361de18b3a6df0e103faa5486205ff34ce76ac56a3a4ecd75d6d58a42114c09e4c7ae483e4408c8a21b8620d8309c177  linux-motorola-fogo-c95c72eabbb837b13ce2f4c7bb0b82f96c05eb10.tar.gz
+1d16bf41a45c332e1125e4ab83a06d8417a02aecb0148ece37787a280be94ec010a334972b4b0fe9cfa01942edc3e8d319a58527322ab6e9ed59e72a99978dab  config-motorola-fogo.aarch64
+69915533bc491562a526649a78e0e381984d532df70f6e70cf25a91cd4db6d3cb380b3fca542d266fb8467046c9e11ad529b0440e530edf7477922a361161308  0001-power-supply-qpnp-smb5-mark-battery-supply.patch
+9158f5eaeedd08f323907914e23a2ca7c7b15e2aa55530ab37f1f26f1f593b9799fe372f9cf38add2b4a019fb13e5392775b2f114b9dfbb6c6a99b33f8bc0b26  0002-display-sde-balance-splash-runtime-pm-put.patch
+ae98a7a0b44a36848b7e34fa3bb4ebd431e396324fc5e3c3035a35960f82a6bdc71153565aa8b77bcb4566d67a4623f3597e9373df03fa9960a865152c3f8593  0003-icnss2-wcn3990-wlan-firmware-bringup.patch
+4e96bcc9234efc0b4137e5133dfaba844a31378be14c0797e836c29b8ca1f21f4852b1ef2f3562b5feee72418538171ce3babeec2c89265b32f6d080247671f4  0004-audio-guard-afe-and-q6afe-buffer-allocation.patch
+441772ee4a2c0e87e4d0dd3254ff03d9a0d5639427fe8fe1dd4c9fc7781b25abcd6f0ba86236e4d10cc083905180cf34bb00d746225b21633338dc27ffe5ca74  0005-rmnet-ipa-associate-netdev-with-ipa-device.patch
+e733bf55169631550da47d661ba63d134bba734639b38b0850decd1849b7b250d81e9deafd4965065bb22f9950e993ad677292ea9c30344d1d581c9cfd886ee6  0006-sound-control-synthesize-zero-on-unreadable-elements.patch
+b0cfb91b0ee4d9df2082dcd0989e1c71462d32922a3d5e211e0e4179b49ec71743e5bf063af68fc1c055fd81991b3e4740b08d03fd1bc2b439bc829731c62c85  0007-usb-gadget-configfs-fix-android-work-teardown.patch
+e0a9f6bdae8ca896a9f55195da622c8b06e5312574a0ef6e3184738faaa04b5d88ddf837d02fd9feca829a05eee1d18530759efc3efbea10da216e8024c9041c  0008-power-supply-fix-qcom-battery-psy-lookup-and-add-fogo-jeita.patch
+a0d0924b680be51c1277d97a1cc79621895d4fdc539a054b7ca882c423f11bbec926be22e1daa1be87c29723cd2a5eea46ddbe153a1e1ff3da61779c7fc85d96  0009-bluetooth-qca-wcn3990-fogo-fixes.patch
+c6a0bf3bac5366febb1629a7dbe48baa419ad496851bbf0e4798084ed86139a6228f72be3d9d8290fcffcde17bc31b87f8ad696584f8da43e726ef0649abf3c0  0010-tty-msm-geni-serial-fix-baud-change-rx-timeout.patch
+0c04a8b7cb530f57721cff1e1d0a61142147a0927fe14855292b05ddee78878965caac0dba49e670a5d98c2a557f395700f6ac558b767c79129bfb8683140302  0011-arm64-dts-fogo-add-wcn3990-bluetooth-serdev.patch
+d18cee23becfb0699294bd3eb910edfac71d34e37d4ab2af835284b97bbde7ca03c203d715a550a2c83f3f3ad90cd48bda633b5f0409fb952fdf7785371006c9  0012-qcacld-fogo-probe-debug-instrumentation.patch
+"

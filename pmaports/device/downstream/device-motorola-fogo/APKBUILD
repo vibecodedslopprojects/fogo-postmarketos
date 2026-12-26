@@ -1,0 +1,45 @@
+# Reference: <https://nura.eco/devicepkg>
+maintainer=""
+pkgname=device-motorola-fogo
+pkgver=1
+pkgrel=1
+pkgdesc="Motorola Moto G 5G (2024)"
+url="https://nura.eco"
+arch="aarch64"
+license="MIT"
+depends="
+	android-tools-mkbootimg
+	firmware-motorola-fogo
+	linux-motorola-fogo
+	postmarketos-base
+	postmarketos-base-downstream
+	"
+makedepends="devicepkg-dev"
+source="
+	deviceinfo
+	kernel-cmdline.conf
+	modules-initfs
+	initfs-hook.sh
+	modules-load.conf
+	60-device-motorola-fogo-firmware.files
+	"
+options="!archcheck !check"
+
+build() {
+	devicepkg_build $startdir $pkgname
+}
+
+package() {
+	devicepkg_package $startdir $pkgname
+	install -Dm644 "$srcdir/60-device-motorola-fogo-firmware.files" \
+		"$pkgdir/usr/share/mkinitfs/files/60-device-motorola-fogo-firmware.files"
+}
+
+sha512sums="
+91c2cf01503d47ce42c072ab7627a555dc624645fc68519148b51e0baa76acb9915567dbc908057aa1dec07cf25188398d693c5845690c8f6a6a5f25bfc42f95  deviceinfo
+4e8e83c1780935f4b8017dc0a71df78488dba92738e8749562f1d19628ea74feabc07342634bed50abf5148b27768ba5fcfa38126d771a581326097fb439c08d  kernel-cmdline.conf
+2600500d90dfb300b53e618b4d67821343ac4e1b17e38935c4322becc00eceff00c17ad05d442a1649b4c3e03167c8d5a88e053583c390e33a3bf56319749946  modules-initfs
+c6ac9fda3be820cfdbc9af8bb9879e56142aee25144b9600a6a40a31d5d2d19e3eaee8b23949318c85525cca332e00bfb33d67771c8d0cc88c82471356fb9120  initfs-hook.sh
+02e331bdcc8abc75f184230281dc3b004e4547f1291225f0d6a1b68c3fa17d182ea5418fc86aefe10911860d34ea84035d82a2da8e553cab3b6d904419d19ee6  modules-load.conf
+9c0b48b0e1abc424656a3a13f584f9436205a482dcf1f3698317bff5a7fb0397a5bd303b609e8abc5f3d35853aebe3557db28630b540417f65c095a0779f5231  60-device-motorola-fogo-firmware.files
+"

@@ -1,0 +1,39 @@
+diff --git a/sound/core/control.c b/sound/core/control.c
+index 15efa4b6e..bf7213e00 100644
+--- a/sound/core/control.c
++++ b/sound/core/control.c
+@@ -851,6 +851,7 @@ static int snd_ctl_elem_read(struct snd_card *card,
+ 	struct snd_kcontrol *kctl;
+ 	struct snd_kcontrol_volatile *vd;
+ 	unsigned int index_offset;
++	int result;
+ 
+ 	kctl = snd_ctl_find_id(card, &control->id);
+ 	if (kctl == NULL)
+@@ -858,11 +859,23 @@ static int snd_ctl_elem_read(struct snd_card *card,
+ 
+ 	index_offset = snd_ctl_get_ioff(kctl, &control->id);
+ 	vd = &kctl->vd[index_offset];
+-	if (!(vd->access & SNDRV_CTL_ELEM_ACCESS_READ) || kctl->get == NULL)
+-		return -EPERM;
++	if (!(vd->access & SNDRV_CTL_ELEM_ACCESS_READ) || kctl->get == NULL) {
++		memset(&control->value, 0, sizeof(control->value));
++		return 0;
++	}
+ 
+ 	snd_ctl_build_ioff(&control->id, kctl, index_offset);
+-	return kctl->get(kctl, control);
++	result = kctl->get(kctl, control);
++	if (result == -EPERM || result == -EINVAL ||
++	    result == -ENODEV || result == -EAGAIN) {
++		/* Some vendor controls are write-only or only readable with
++		 * an active stream; present a zero value so mixer enumeration
++		 * does not fail on the first such control.
++		 */
++		memset(&control->value, 0, sizeof(control->value));
++		return 0;
++	}
++	return result;
+ }
+ 
+ static int snd_ctl_elem_read_user(struct snd_card *card,

@@ -1,0 +1,439 @@
+diff --git a/drivers/soc/qcom/icnss2/main.c b/drivers/soc/qcom/icnss2/main.c
+index a24b45ac1..be474c099 100644
+--- a/drivers/soc/qcom/icnss2/main.c
++++ b/drivers/soc/qcom/icnss2/main.c
+@@ -609,6 +609,9 @@ static int icnss_driver_event_server_arrive(struct icnss_priv *priv,
+ 	if (!priv)
+ 		return -ENODEV;
+ 
++	icnss_pr_info("FOGO-DBG server_arrive start device_id=0x%x state=0x%lx\n",
++		      priv->device_id, priv->state);
++
+ 	set_bit(ICNSS_WLFW_EXISTS, &priv->state);
+ 	clear_bit(ICNSS_FW_DOWN, &priv->state);
+ 	clear_bit(ICNSS_FW_READY, &priv->state);
+@@ -627,6 +630,8 @@ static int icnss_driver_event_server_arrive(struct icnss_priv *priv,
+ 	set_bit(ICNSS_WLFW_CONNECTED, &priv->state);
+ 
+ 	ret = wlfw_ind_register_send_sync_msg(priv);
++	icnss_pr_info("FOGO-DBG ind_register ret=%d state=0x%lx\n",
++		      ret, priv->state);
+ 	if (ret < 0) {
+ 		if (ret == -EALREADY) {
+ 			ret = 0;
+@@ -649,13 +654,20 @@ static int icnss_driver_event_server_arrive(struct icnss_priv *priv,
+ 			goto fail;
+ 		}
+ 
++		ret = wlfw_host_cap_send_sync(priv);
++		icnss_pr_info("FOGO-DBG host_cap ret=%d\n", ret);
++		if (ret < 0)
++			icnss_pr_info("FOGO-DBG host_cap failed, continuing\n");
++
+ 		ret = wlfw_msa_mem_info_send_sync_msg(priv);
++		icnss_pr_info("FOGO-DBG msa_mem_info ret=%d\n", ret);
+ 		if (ret < 0) {
+ 			ignore_assert = true;
+ 			goto fail;
+ 		}
+ 
+ 		ret = wlfw_msa_ready_send_sync_msg(priv);
++		icnss_pr_info("FOGO-DBG msa_ready ret=%d\n", ret);
+ 		if (ret < 0) {
+ 			ignore_assert = true;
+ 			goto fail;
+@@ -663,12 +675,14 @@ static int icnss_driver_event_server_arrive(struct icnss_priv *priv,
+ 	}
+ 
+ 	ret = wlfw_cap_send_sync_msg(priv);
++	icnss_pr_info("FOGO-DBG cap ret=%d\n", ret);
+ 	if (ret < 0) {
+ 		ignore_assert = true;
+ 		goto fail;
+ 	}
+ 
+ 	ret = icnss_hw_power_on(priv);
++	icnss_pr_info("FOGO-DBG hw_power_on ret=%d\n", ret);
+ 	if (ret)
+ 		goto fail;
+ 
+@@ -709,8 +723,22 @@ static int icnss_driver_event_server_arrive(struct icnss_priv *priv,
+ 	}
+ 
+ 	if (priv->device_id == ADRASTEA_DEVICE_ID) {
+-		wlfw_dynamic_feature_mask_send_sync_msg(priv,
++		ret = wlfw_dynamic_feature_mask_send_sync_msg(priv,
+ 							dynamic_feature_mask);
++		icnss_pr_info("FOGO-DBG dynamic_feature_mask ret=%d\n", ret);
++
++		/*
++		 * WCN3990 needs the board data file and calibration report
++		 * before the firmware raises FW_READY, same as mainline ath10k.
++		 */
++		icnss_pr_info("FOGO-DBG BDF download start type=%d\n",
++			      ICNSS_BDF_BIN);
++		ret = icnss_wlfw_bdf_dnld_send_sync(priv, ICNSS_BDF_BIN);
++		icnss_pr_info("FOGO-DBG BDF download ret=%d\n", ret);
++		if (ret == 0) {
++			ret = wlfw_cal_report_send_sync_msg(priv);
++			icnss_pr_info("FOGO-DBG cal_report ret=%d\n", ret);
++		}
+ 	}
+ 
+ 	if (!priv->fw_error_fatal_irq)
+@@ -730,8 +758,12 @@ static int icnss_driver_event_server_arrive(struct icnss_priv *priv,
+ device_info_failure:
+ 	icnss_hw_power_off(priv);
+ fail:
++	icnss_pr_info("FOGO-DBG server_arrive fail ret=%d state=0x%lx\n",
++		      ret, priv->state);
+ 	ICNSS_ASSERT(ignore_assert);
+ qmi_registered:
++	icnss_pr_info("FOGO-DBG server_arrive done ret=%d state=0x%lx\n",
++		      ret, priv->state);
+ 	return ret;
+ }
+ 
+@@ -765,7 +797,8 @@ static int icnss_call_driver_probe(struct icnss_priv *priv)
+ 	if (test_bit(ICNSS_DRIVER_PROBED, &priv->state))
+ 		return -EINVAL;
+ 
+-	icnss_pr_dbg("Calling driver probe state: 0x%lx\n", priv->state);
++	icnss_pr_info("FOGO-DBG calling driver probe state: 0x%lx\n",
++		      priv->state);
+ 
+ 	icnss_hw_power_on(priv);
+ 
+@@ -1507,7 +1540,7 @@ static void icnss_driver_event_work(struct work_struct *work)
+ 		list_del(&event->list);
+ 		spin_unlock_irqrestore(&priv->event_lock, flags);
+ 
+-		icnss_pr_dbg("Processing event: %s%s(%d), state: 0x%lx\n",
++		icnss_pr_info("FOGO-DBG event: %s%s(%d), state: 0x%lx\n",
+ 			     icnss_driver_event_to_str(event->type),
+ 			     event->sync ? "-sync" : "", event->type,
+ 			     priv->state);
+diff --git a/drivers/soc/qcom/icnss2/power.c b/drivers/soc/qcom/icnss2/power.c
+index 0f85f010e..e70871bf5 100644
+--- a/drivers/soc/qcom/icnss2/power.c
++++ b/drivers/soc/qcom/icnss2/power.c
+@@ -172,11 +172,18 @@ static int icnss_vreg_on_single(struct icnss_vreg_info *vreg)
+ 
+ 	icnss_pr_dbg("Regulator %s is being enabled\n", vreg->cfg.name);
+ 
++	icnss_pr_info("FOGO-DBG vreg %s on: min=%u max=%u load=%u\n",
++		      vreg->cfg.name, vreg->cfg.min_uv,
++		      vreg->cfg.max_uv, vreg->cfg.load_ua);
++
+ 	if (vreg->cfg.min_uv != 0 && vreg->cfg.max_uv != 0) {
+ 		ret = regulator_set_voltage(vreg->reg,
+ 					    vreg->cfg.min_uv,
+ 					    vreg->cfg.max_uv);
+ 
++		icnss_pr_info("FOGO-DBG vreg %s set_voltage ret=%d now=%d uV\n",
++			      vreg->cfg.name, ret,
++			      regulator_get_voltage(vreg->reg));
+ 		if (ret) {
+ 			icnss_pr_err("Failed to set voltage for regulator %s, min_uv: %u, max_uv: %u, err = %d\n",
+ 				     vreg->cfg.name, vreg->cfg.min_uv,
+@@ -201,6 +208,10 @@ static int icnss_vreg_on_single(struct icnss_vreg_info *vreg)
+ 		udelay(vreg->cfg.delay_us);
+ 
+ 	ret = regulator_enable(vreg->reg);
++	icnss_pr_info("FOGO-DBG vreg %s enable ret=%d is_enabled=%d uV=%d\n",
++		      vreg->cfg.name, ret,
++		      regulator_is_enabled(vreg->reg),
++		      regulator_get_voltage(vreg->reg));
+ 	if (ret) {
+ 		icnss_pr_err("Failed to enable regulator %s, err = %d\n",
+ 			     vreg->cfg.name, ret);
+@@ -357,9 +368,11 @@ static int icnss_vreg_on(struct icnss_priv *priv)
+ 		    !strcmp(ICNSS_CHAIN1_REGULATOR, vreg->cfg.name)) {
+ 			priv->chain_reg_info_updated = true;
+ 			if (!priv->is_chain1_supported) {
++				icnss_pr_info("FOGO-DBG chain1 skip: is_chain1_supported=0\n");
+ 				vreg->cfg.is_supported = false;
+ 				continue;
+ 			}
++			icnss_pr_info("FOGO-DBG chain1 enable: is_chain1_supported=1\n");
+ 		}
+ 
+ 		ret = icnss_vreg_on_single(vreg);
+@@ -422,11 +435,11 @@ int icnss_get_clk_single(struct icnss_priv *priv,
+ 	if (IS_ERR(clk)) {
+ 		ret = PTR_ERR(clk);
+ 		if (clk_info->cfg.required)
+-			icnss_pr_err("Failed to get clock %s, err = %d\n",
++			icnss_pr_err("FOGO-DBG failed to get clock %s, err = %d\n",
+ 				     clk_info->cfg.name, ret);
+ 		else
+-			icnss_pr_dbg("Failed to get optional clock %s, err = %d\n",
+-				     clk_info->cfg.name, ret);
++			icnss_pr_info("FOGO-DBG optional clock %s missing, err = %d\n",
++				      clk_info->cfg.name, ret);
+ 		return ret;
+ 	}
+ 
+@@ -460,6 +473,8 @@ static int icnss_clk_on_single(struct icnss_clk_info *clk_info)
+ 	}
+ 
+ 	ret = clk_prepare_enable(clk_info->clk);
++	icnss_pr_info("FOGO-DBG clk %s enable ret=%d\n",
++		      clk_info->cfg.name, ret);
+ 	if (ret) {
+ 		icnss_pr_err("Failed to enable clock %s, err = %d\n",
+ 			     clk_info->cfg.name, ret);
+diff --git a/drivers/soc/qcom/icnss2/qmi.c b/drivers/soc/qcom/icnss2/qmi.c
+index 5290daccb..0c1ca354e 100644
+--- a/drivers/soc/qcom/icnss2/qmi.c
++++ b/drivers/soc/qcom/icnss2/qmi.c
+@@ -133,8 +133,8 @@ int wlfw_msa_mem_info_send_sync_msg(struct icnss_priv *priv)
+ 		goto out;
+ 	}
+ 
+-	icnss_pr_dbg("Receive mem_region_info_len: %d\n",
+-		     resp->mem_region_info_len);
++	icnss_pr_info("FOGO-DBG Receive mem_region_info_len: %d\n",
++		      resp->mem_region_info_len);
+ 
+ 	if (resp->mem_region_info_len > QMI_WLFW_MAX_NUM_MEMORY_REGIONS_V01) {
+ 		icnss_qmi_fatal_err(
+@@ -245,6 +245,7 @@ int wlfw_msa_ready_send_sync_msg(struct icnss_priv *priv)
+ 	}
+ 
+ 	priv->stats.msa_ready_resp++;
++	icnss_pr_info("FOGO-DBG msa_ready success\n");
+ 
+ 	kfree(resp);
+ 	kfree(req);
+@@ -598,10 +599,12 @@ int wlfw_ind_register_send_sync_msg(struct icnss_priv *priv)
+ 	if (resp->fw_status_valid &&
+ 	   (resp->fw_status & QMI_WLFW_ALREADY_REGISTERED_V01)) {
+ 		ret = -EALREADY;
+-		icnss_pr_dbg("WLFW already registered\n");
++		icnss_pr_info("FOGO-DBG WLFW already registered\n");
+ 		goto qmi_registered;
+ 	}
+ 
++	icnss_pr_info("FOGO-DBG ind_register success fw_status_valid=%d fw_status=0x%x\n",
++		      resp->fw_status_valid, resp->fw_status);
+ 	kfree(resp);
+ 	kfree(req);
+ 
+@@ -711,14 +714,16 @@ int wlfw_cap_send_sync_msg(struct icnss_priv *priv)
+ 	    resp->rd_card_chain_cap == WLFW_RD_CARD_CHAIN_CAP_1x1_V01)
+ 		priv->is_chain1_supported = false;
+ 
+-	icnss_pr_dbg("Capability, chip_id: 0x%x, chip_family: 0x%x, board_id: 0x%x, soc_id: 0x%x",
+-		     priv->chip_info.chip_id, priv->chip_info.chip_family,
+-		     priv->board_id, priv->soc_id);
++	icnss_pr_info("FOGO-DBG Capability, chip_id: 0x%x, chip_family: 0x%x, board_id: 0x%x, soc_id: 0x%x, chain_cap_valid=%d chain_cap=0x%x chain1_supported=%d\n",
++		      priv->chip_info.chip_id, priv->chip_info.chip_family,
++		      priv->board_id, priv->soc_id,
++		      resp->rd_card_chain_cap_valid,
++		      resp->rd_card_chain_cap, priv->is_chain1_supported);
+ 
+-	icnss_pr_dbg("fw_version: 0x%x, fw_build_timestamp: %s, fw_build_id: %s",
+-		     priv->fw_version_info.fw_version,
+-		     priv->fw_version_info.fw_build_timestamp,
+-		     priv->fw_build_id);
++	icnss_pr_info("FOGO-DBG fw_version: 0x%x, fw_build_timestamp: %s, fw_build_id: %s",
++		      priv->fw_version_info.fw_version,
++		      priv->fw_version_info.fw_build_timestamp,
++		      priv->fw_build_id);
+ 
+ 	kfree(resp);
+ 	kfree(req);
+@@ -1006,6 +1011,7 @@ int icnss_wlfw_bdf_dnld_send_sync(struct icnss_priv *priv, u32 bdf_type)
+ 	const struct firmware *fw_entry = NULL;
+ 	const u8 *temp;
+ 	unsigned int remaining;
++	unsigned int total_size;
+ 	int ret = 0;
+ 
+ 	icnss_pr_dbg("Sending %s download message, state: 0x%lx, type: %d\n",
+@@ -1026,6 +1032,7 @@ int icnss_wlfw_bdf_dnld_send_sync(struct icnss_priv *priv, u32 bdf_type)
+ 	if (ret > 0) {
+ 		temp = DUMMY_BDF_FILE_NAME;
+ 		remaining = ICNSS_MAX_FILE_NAME;
++		total_size = remaining;
+ 		goto bypass_bdf;
+ 	} else if (ret < 0) {
+ 		goto err_req_fw;
+@@ -1040,6 +1047,7 @@ int icnss_wlfw_bdf_dnld_send_sync(struct icnss_priv *priv, u32 bdf_type)
+ 
+ 	temp = fw_entry->data;
+ 	remaining = fw_entry->size;
++	total_size = remaining;
+ 
+ bypass_bdf:
+ 	icnss_pr_dbg("Downloading %s: %s, size: %u\n",
+@@ -1048,9 +1056,11 @@ int icnss_wlfw_bdf_dnld_send_sync(struct icnss_priv *priv, u32 bdf_type)
+ 	while (remaining) {
+ 		req->valid = 1;
+ 		req->file_id_valid = 1;
+-		req->file_id = priv->board_id;
++		/* WCN3990 WLFW expects 0; WCN6750 uses board_id */
++		req->file_id = (priv->device_id == ADRASTEA_DEVICE_ID) ?
++			       0 : priv->board_id;
+ 		req->total_size_valid = 1;
+-		req->total_size = remaining;
++		req->total_size = total_size;
+ 		req->seg_id_valid = 1;
+ 		req->data_valid = 1;
+ 		req->end_valid = 1;
+@@ -1124,6 +1134,65 @@ int icnss_wlfw_bdf_dnld_send_sync(struct icnss_priv *priv, u32 bdf_type)
+ 	return ret;
+ }
+ 
++int wlfw_cal_report_send_sync_msg(struct icnss_priv *priv)
++{
++	struct wlfw_cal_report_req_msg_v01 *req;
++	struct wlfw_cal_report_resp_msg_v01 *resp;
++	struct qmi_txn txn;
++	int ret = 0;
++
++	if (!priv)
++		return -ENODEV;
++
++	req = kzalloc(sizeof(*req), GFP_KERNEL);
++	if (!req)
++		return -ENOMEM;
++
++	resp = kzalloc(sizeof(*resp), GFP_KERNEL);
++	if (!resp) {
++		kfree(req);
++		return -ENOMEM;
++	}
++
++	req->meta_data_len = 0;
++
++	ret = qmi_txn_init(&priv->qmi, &txn,
++			   wlfw_cal_report_resp_msg_v01_ei, resp);
++	if (ret < 0) {
++		icnss_pr_err("Fail to init txn for cal report resp %d\n", ret);
++		goto out;
++	}
++
++	ret = qmi_send_request(&priv->qmi, NULL, &txn,
++			       QMI_WLFW_CAL_REPORT_REQ_V01,
++			       WLFW_CAL_REPORT_REQ_MSG_V01_MAX_MSG_LEN,
++			       wlfw_cal_report_req_msg_v01_ei, req);
++	if (ret < 0) {
++		qmi_txn_cancel(&txn);
++		icnss_pr_err("Fail to send cal report req %d\n", ret);
++		goto out;
++	}
++
++	ret = qmi_txn_wait(&txn, priv->ctrl_params.qmi_timeout);
++	if (ret < 0) {
++		icnss_pr_err("Cal report wait failed with ret %d\n", ret);
++		goto out;
++	}
++
++	if (resp->resp.result != QMI_RESULT_SUCCESS_V01) {
++		icnss_pr_err("Cal report rejected, result: %d, err: %d\n",
++			     resp->resp.result, resp->resp.error);
++		ret = -resp->resp.result;
++		goto out;
++	}
++
++	icnss_pr_info("FOGO-DBG cal report sent\n");
++out:
++	kfree(resp);
++	kfree(req);
++	return ret;
++}
++
+ int icnss_wlfw_qdss_data_send_sync(struct icnss_priv *priv, char *file_name,
+ 				   u32 total_size)
+ {
+@@ -2214,7 +2283,7 @@ static void fw_ready_ind_cb(struct qmi_handle *qmi, struct sockaddr_qrtr *sq,
+ 	struct icnss_priv *priv =
+ 		container_of(qmi, struct icnss_priv, qmi);
+ 
+-	icnss_pr_dbg("Received FW Ready Indication\n");
++	icnss_pr_info("FOGO-DBG Received FW Ready Indication\n");
+ 
+ 	if (!txn) {
+ 		pr_err("spurious indication\n");
+@@ -2234,7 +2303,7 @@ static void msa_ready_ind_cb(struct qmi_handle *qmi, struct sockaddr_qrtr *sq,
+ 	uint64_t msa_base_addr = priv->msa_pa;
+ 	phys_addr_t hang_data_phy_addr;
+ 
+-	icnss_pr_dbg("Received MSA Ready Indication\n");
++	icnss_pr_info("FOGO-DBG Received MSA Ready Indication\n");
+ 
+ 	if (!txn) {
+ 		pr_err("spurious indication\n");
+@@ -2304,7 +2373,7 @@ static void pin_connect_result_ind_cb(struct qmi_handle *qmi,
+ 	struct icnss_priv *priv = container_of(qmi, struct icnss_priv, qmi);
+ 	const struct wlfw_pin_connect_result_ind_msg_v01 *ind_msg = data;
+ 
+-	icnss_pr_dbg("Received Pin Connect Result Indication\n");
++	icnss_pr_info("FOGO-DBG Received Pin Connect Result Indication\n");
+ 
+ 	if (!txn) {
+ 		pr_err("spurious indication\n");
+@@ -2374,7 +2443,7 @@ static void cal_done_ind_cb(struct qmi_handle *qmi, struct sockaddr_qrtr *sq,
+ {
+ 	struct icnss_priv *priv = container_of(qmi, struct icnss_priv, qmi);
+ 
+-	icnss_pr_dbg("Received QMI WLFW calibration done indication\n");
++	icnss_pr_info("FOGO-DBG Received QMI WLFW calibration done indication\n");
+ 
+ 	if (!txn) {
+ 		icnss_pr_err("Spurious indication\n");
+@@ -2395,7 +2464,7 @@ static void fw_init_done_ind_cb(struct qmi_handle *qmi,
+ 	uint64_t msa_base_addr = priv->msa_pa;
+ 	phys_addr_t hang_data_phy_addr;
+ 
+-	icnss_pr_dbg("Received QMI WLFW FW initialization done indication\n");
++	icnss_pr_info("FOGO-DBG Received QMI WLFW FW initialization done indication\n");
+ 
+ 	if (!txn) {
+ 		icnss_pr_err("Spurious indication\n");
+@@ -2836,8 +2905,8 @@ static int wlfw_new_server(struct qmi_handle *qmi,
+ 		return 0;
+ 	}
+ 
+-	icnss_pr_dbg("WLFW server arrive: node %u port %u\n",
+-		     service->node, service->port);
++	icnss_pr_info("FOGO-DBG WLFW server arrive: node %u port %u\n",
++		      service->node, service->port);
+ 
+ 	event_data = kzalloc(sizeof(*event_data), GFP_KERNEL);
+ 	if (event_data == NULL)
+@@ -2863,7 +2932,7 @@ static void wlfw_del_server(struct qmi_handle *qmi,
+ 		return;
+ 	}
+ 
+-	icnss_pr_dbg("WLFW server delete\n");
++	icnss_pr_info("FOGO-DBG WLFW server delete\n");
+ 
+ 	if (priv) {
+ 		set_bit(ICNSS_DEL_SERVER, &priv->state);
+diff --git a/drivers/soc/qcom/icnss2/qmi.h b/drivers/soc/qcom/icnss2/qmi.h
+index 0c759bcb6..44983fc1c 100644
+--- a/drivers/soc/qcom/icnss2/qmi.h
++++ b/drivers/soc/qcom/icnss2/qmi.h
+@@ -146,6 +146,11 @@ int icnss_wlfw_bdf_dnld_send_sync(struct icnss_priv *priv, u32 bdf_type)
+ 	return 0;
+ }
+ 
++int wlfw_cal_report_send_sync_msg(struct icnss_priv *priv)
++{
++	return 0;
++}
++
+ int wlfw_qdss_trace_mem_info_send_sync(struct icnss_priv *priv)
+ {
+ 	return 0;
+@@ -233,6 +238,7 @@ int wlfw_device_info_send_msg(struct icnss_priv *priv);
+ int wlfw_wlan_mode_send_sync_msg(struct icnss_priv *priv,
+ 				 enum wlfw_driver_mode_enum_v01 mode);
+ int icnss_wlfw_bdf_dnld_send_sync(struct icnss_priv *priv, u32 bdf_type);
++int wlfw_cal_report_send_sync_msg(struct icnss_priv *priv);
+ int icnss_wlfw_qdss_dnld_send_sync(struct icnss_priv *priv);
+ int icnss_wlfw_qdss_data_send_sync(struct icnss_priv *priv, char *file_name,
+ 				   u32 total_size);

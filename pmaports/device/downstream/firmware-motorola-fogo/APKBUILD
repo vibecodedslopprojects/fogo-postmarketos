@@ -1,0 +1,43 @@
+# Reference: <https://nura.eco/devicepkg>
+maintainer=""
+pkgname=firmware-motorola-fogo
+pkgver=1
+pkgrel=0
+_commit="86d31435d88a90e945045a4499887b81a1ff24d2"
+pkgdesc="Proprietary firmware for the Motorola Moto G 5G (2024)"
+url="https://github.com/TheMuppets/proprietary_vendor_motorola_fogo"
+arch="aarch64"
+license="proprietary"
+options="!check !archcheck !strip !tracedeps pmb:cross-native"
+_repo="https://github.com/TheMuppets/proprietary_vendor_motorola_fogo/raw/$_commit/proprietary/vendor/firmware"
+
+_files="
+ILITEK_FW
+NT36xxx_MP_Setting_Criteria_606F.csv
+novatek_ts_fw.bin
+novatek_ts_mp.bin
+aw_skt.bin
+aw963xx_reg_0.bin
+aw882xx_pid_2113_acf.bin
+"
+
+for _file in $_files; do
+	source="$source $pkgname-$_commit-$_file::$_repo/$_file"
+done
+
+package() {
+	for _file in $_files; do
+		install -Dm644 "$srcdir/$pkgname-$_commit-$_file" \
+			"$pkgdir/usr/lib/firmware/postmarketos/$_file"
+	done
+}
+
+sha512sums="
+2c4423edbba3fa86b6b2f0ee15dc017a6fa2f0e2029fa6659525ba4ed1bf2332616ff3a6026c6f185491de78280537f19feb5d4e70eed0da44fd7f889889e4dc  firmware-motorola-fogo-86d31435d88a90e945045a4499887b81a1ff24d2-ILITEK_FW
+88a15d17a9119221add18226e02490cc7c3fb094fe8240e60c0bf6fd81d5e869ee993508acca92b312861101c90b2f9034f343716cdd7e132249d638d49d7d67  firmware-motorola-fogo-86d31435d88a90e945045a4499887b81a1ff24d2-NT36xxx_MP_Setting_Criteria_606F.csv
+dda441850554af7ae610d159ee93148e834ef67f61ee8ca740eb59203cba9cb5c53f03511240b80732664c2d37cd739df78b132bc9fd9f7243203d9b814b3038  firmware-motorola-fogo-86d31435d88a90e945045a4499887b81a1ff24d2-novatek_ts_fw.bin
+2ffd594b7afd50871cd8dbe227af60d5b489016e1c7a8e5b39809b3dce6ab84c3f562bbfb39fe76409ee6ce9f0ac8ca7702c2316bd3809909f9d6b5cb4af6f2d  firmware-motorola-fogo-86d31435d88a90e945045a4499887b81a1ff24d2-novatek_ts_mp.bin
+107d8f7d712b051b7eac440483ad0c39667c1112c1e5cdb8c6594eefa5543ee58b5c5aa0e8e65896208e81b7df171c256ef25f7ddadfdc037964adcd8750e56c  firmware-motorola-fogo-86d31435d88a90e945045a4499887b81a1ff24d2-aw_skt.bin
+bd3737c55aaf8fa77cff22f90834814644589c66b24a8b5c17470226c9cb3d84f1fd58008609fa645b6728b854bb773c952a1050e6332123806f0aff61be35b5  firmware-motorola-fogo-86d31435d88a90e945045a4499887b81a1ff24d2-aw963xx_reg_0.bin
+8a25d1f0d036840aea282d33afb17794af7598a7474bb550c860dabd2f46390c5b36979fd23071c0668c652e8b808721c58dfacf3ca41d0917c90496b07135be  firmware-motorola-fogo-86d31435d88a90e945045a4499887b81a1ff24d2-aw882xx_pid_2113_acf.bin
+"

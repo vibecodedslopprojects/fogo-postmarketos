@@ -1,0 +1,65 @@
+diff --git a/drivers/staging/qcacld-3.0/core/hdd/src/wlan_hdd_driver_ops.c b/drivers/staging/qcacld-3.0/core/hdd/src/wlan_hdd_driver_ops.c
+index b4b8c4bf0..3a0a19faf 100644
+--- a/drivers/staging/qcacld-3.0/core/hdd/src/wlan_hdd_driver_ops.c
++++ b/drivers/staging/qcacld-3.0/core/hdd/src/wlan_hdd_driver_ops.c
+@@ -603,6 +603,7 @@ static int __hdd_soc_probe(struct device *dev,
+ 	int errno;
+ 
+ 	hdd_info("probing driver");
++	pr_err("FOGO-DBG __hdd_soc_probe enter dev=%pK\n", dev);
+ 
+ 	hdd_soc_load_lock(dev);
+ 	cds_set_load_in_progress(true);
+@@ -610,20 +611,25 @@ static int __hdd_soc_probe(struct device *dev,
+ 	cds_set_recovery_in_progress(false);
+ 
+ 	errno = hdd_init_qdf_ctx(dev, bdev, bus_type, bid);
++	pr_err("FOGO-DBG hdd_init_qdf_ctx errno=%d\n", errno);
+ 	if (errno)
+ 		goto unlock;
+ 
+ 	errno = hdd_init_dma_mask(dev, bus_type);
++	pr_err("FOGO-DBG hdd_init_dma_mask errno=%d\n", errno);
+ 	if (errno)
+ 		goto unlock;
+ 
+ 	hdd_ctx = hdd_context_create(dev);
++	pr_err("FOGO-DBG hdd_context_create hdd_ctx=%pK\n", hdd_ctx);
+ 	if (IS_ERR(hdd_ctx)) {
+ 		errno = PTR_ERR(hdd_ctx);
++		pr_err("FOGO-DBG hdd_context_create err=%ld\n", PTR_ERR(hdd_ctx));
+ 		goto assert_fail_count;
+ 	}
+ 
+ 	status = dp_prealloc_init((struct cdp_ctrl_objmgr_psoc *)hdd_ctx->psoc);
++	pr_err("FOGO-DBG dp_prealloc_init status=%d\n", status);
+ 
+ 	if (status != QDF_STATUS_SUCCESS) {
+ 		errno = qdf_status_to_os_return(status);
+@@ -631,10 +637,12 @@ static int __hdd_soc_probe(struct device *dev,
+ 	}
+ 
+ 	errno = hdd_wlan_startup(hdd_ctx);
++	pr_err("FOGO-DBG hdd_wlan_startup errno=%d\n", errno);
+ 	if (errno)
+ 		goto hdd_context_destroy;
+ 
+ 	status = hdd_psoc_create_vdevs(hdd_ctx);
++	pr_err("FOGO-DBG hdd_psoc_create_vdevs status=%d\n", status);
+ 	if (QDF_IS_STATUS_ERROR(status)) {
+ 		errno = qdf_status_to_os_return(status);
+ 		goto wlan_exit;
+@@ -694,11 +702,13 @@ static int hdd_soc_probe(struct device *dev,
+ 	hdd_info("probing driver");
+ 
+ 	errno = osif_psoc_sync_create_and_trans(&psoc_sync);
++	pr_err("FOGO-DBG hdd_soc_probe sync_create errno=%d\n", errno);
+ 	if (errno)
+ 		return errno;
+ 
+ 	osif_psoc_sync_register(dev, psoc_sync);
+ 	errno = __hdd_soc_probe(dev, bdev, bid, bus_type);
++	pr_err("FOGO-DBG hdd_soc_probe __hdd_soc_probe errno=%d\n", errno);
+ 	if (errno)
+ 		goto destroy_sync;
+ 

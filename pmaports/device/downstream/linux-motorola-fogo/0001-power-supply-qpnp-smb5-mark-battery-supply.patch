@@ -1,0 +1,13 @@
+diff --git a/drivers/power/supply/qcom/qpnp-smb5.c b/drivers/power/supply/qcom/qpnp-smb5.c
+index c8052528f..fb7e61a99 100644
+--- a/drivers/power/supply/qcom/qpnp-smb5.c
++++ b/drivers/power/supply/qcom/qpnp-smb5.c
+@@ -1453,7 +1453,7 @@ static int smb5_batt_prop_is_writeable(struct power_supply *psy,
+ 
+ static const struct power_supply_desc batt_psy_desc = {
+ 	.name = "qcom_battery",
+-	.type = POWER_SUPPLY_TYPE_MAINS,
++	.type = POWER_SUPPLY_TYPE_BATTERY,
+ 	.properties = smb5_batt_props,
+ 	.num_properties = ARRAY_SIZE(smb5_batt_props),
+ 	.get_property = smb5_batt_get_prop,

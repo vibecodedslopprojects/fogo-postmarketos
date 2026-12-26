@@ -1,0 +1,100 @@
+diff --git a/drivers/usb/gadget/configfs.c b/drivers/usb/gadget/configfs.c
+index 56dc905d7..20246e6f7 100644
+--- a/drivers/usb/gadget/configfs.c
++++ b/drivers/usb/gadget/configfs.c
+@@ -489,6 +489,9 @@ static void gadget_info_attr_release(struct config_item *item)
+ 	WARN_ON(!list_empty(&gi->cdev.configs));
+ 	WARN_ON(!list_empty(&gi->string_list));
+ 	WARN_ON(!list_empty(&gi->available_func));
++#ifdef CONFIG_USB_CONFIGFS_UEVENT
++	cancel_work_sync(&gi->work);
++#endif
+ 	kfree(gi->composite.gadget_driver.function);
+ 	kfree(gi);
+ }
+@@ -1876,32 +1879,41 @@ static struct device_attribute *android_usb_attributes[] = {
+ 
+ static int android_device_create(struct gadget_info *gi)
+ {
+-	struct device_attribute **attrs;
+-	struct device_attribute *attr;
++	struct device_attribute **attrs = android_usb_attributes;
++	int err;
++	int i;
+ 
+ 	INIT_WORK(&gi->work, android_work);
+ 	gi->dev = device_create(android_class, NULL,
+ 			MKDEV(0, 0), NULL, "android%d", gadget_index++);
+-	if (IS_ERR(gi->dev))
+-		return PTR_ERR(gi->dev);
++	if (IS_ERR(gi->dev)) {
++		err = PTR_ERR(gi->dev);
++		gi->dev = NULL;
++		return err;
++	}
+ 
+ 	dev_set_drvdata(gi->dev, gi);
+ 	if (!android_device)
+ 		android_device = gi->dev;
+ 
+-	attrs = android_usb_attributes;
+-	while ((attr = *attrs++)) {
+-		int err;
+-
+-		err = device_create_file(gi->dev, attr);
+-		if (err) {
+-			device_destroy(gi->dev->class,
+-				       gi->dev->devt);
+-			return err;
+-		}
++	for (i = 0; attrs[i]; i++) {
++		err = device_create_file(gi->dev, attrs[i]);
++		if (err)
++			goto err_remove_files;
+ 	}
+ 
+ 	return 0;
++
++err_remove_files:
++	while (i > 0) {
++		i--;
++		device_remove_file(gi->dev, attrs[i]);
++	}
++	if (android_device == gi->dev)
++		android_device = NULL;
++	device_destroy(gi->dev->class, gi->dev->devt);
++	gi->dev = NULL;
++	return err;
+ }
+ 
+ static void android_device_destroy(struct gadget_info *gi)
+@@ -1909,10 +1921,19 @@ static void android_device_destroy(struct gadget_info *gi)
+ 	struct device_attribute **attrs;
+ 	struct device_attribute *attr;
+ 
++	if (!gi->dev)
++		return;
++
++	/* android_work uses gi and gi->dev; drain it before either goes away. */
++	cancel_work_sync(&gi->work);
++
+ 	attrs = android_usb_attributes;
+ 	while ((attr = *attrs++))
+ 		device_remove_file(gi->dev, attr);
++	if (android_device == gi->dev)
++		android_device = NULL;
+ 	device_destroy(gi->dev->class, gi->dev->devt);
++	gi->dev = NULL;
+ }
+ #else
+ static inline int android_device_create(struct gadget_info *gi)
+@@ -1992,8 +2013,8 @@ static void gadgets_drop(struct config_group *group, struct config_item *item)
+ 	struct gadget_info *gi;
+ 
+ 	gi = container_of(to_config_group(item), struct gadget_info, group);
+-	config_item_put(item);
+ 	android_device_destroy(gi);
++	config_item_put(item);
+ }
+ 
+ static struct configfs_group_operations gadgets_ops = {

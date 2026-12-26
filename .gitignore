@@ -1,0 +1,19 @@
+# Build output and local artifacts
+.output/
+out/
+*.img
+*.tar
+*.tar.gz
+*.tgz
+*.log
+*.o
+*.ko
+*.cmd
+*.dtb
+*.dtbo
+
+# Local backups / machine-specific files
+backups/
+aports/
+*.apk
+__pycache__/

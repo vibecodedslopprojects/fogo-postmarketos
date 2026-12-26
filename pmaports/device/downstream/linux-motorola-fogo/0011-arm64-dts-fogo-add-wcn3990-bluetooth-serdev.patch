@@ -1,0 +1,22 @@
+diff --git a/arch/arm64/boot/dts/vendor/qcom/blair-fogo-common-overlay.dtsi b/arch/arm64/boot/dts/vendor/qcom/blair-fogo-common-overlay.dtsi
+index 15b15fc0b..feaaa139b 100644
+--- a/arch/arm64/boot/dts/vendor/qcom/blair-fogo-common-overlay.dtsi
++++ b/arch/arm64/boot/dts/vendor/qcom/blair-fogo-common-overlay.dtsi
+@@ -608,3 +608,17 @@
+ 	 0x17 0x74>;	/* override_x2 */
+ };
+ 
++/* WCN3990 Bluetooth over QUPv3 SE1 (hsuart0 / ttyHS0), serdev-attached. */
++&qupv3_se1_4uart {
++	status = "okay";
++
++	bluetooth_serdev: bluetooth {
++		compatible = "qcom,wcn3990-bt";
++		vddio-supply = <&L9A>;
++		vddxo-supply = <&L16A>;
++		vddrf-supply = <&L2A>;
++		vddch0-supply = <&L23A>;
++		max-speed = <3200000>;
++	};
++};
++

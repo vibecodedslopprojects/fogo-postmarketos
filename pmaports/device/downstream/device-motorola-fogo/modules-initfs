@@ -1,0 +1,9 @@
+# Modules to include in the initramfs.
+# Vendor modules for touchscreen, battery and sensor support in the debug
+# shell and for FDE unlocking.
+mmi_annotate
+mmi_info
+sensors_class
+mmi-smbcharger-iio
+ilitek_v3_mmi
+nova_0flash_mmi

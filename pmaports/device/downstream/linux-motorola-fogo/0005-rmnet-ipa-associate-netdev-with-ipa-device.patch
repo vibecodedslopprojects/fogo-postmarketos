@@ -1,0 +1,18 @@
+diff --git a/techpack/dataipa/drivers/platform/msm/ipa/ipa_v3/rmnet_ipa.c b/techpack/dataipa/drivers/platform/msm/ipa/ipa_v3/rmnet_ipa.c
+index 5696a7c4b..986d5841a 100644
+--- a/techpack/dataipa/drivers/platform/msm/ipa/ipa_v3/rmnet_ipa.c
++++ b/techpack/dataipa/drivers/platform/msm/ipa/ipa_v3/rmnet_ipa.c
+@@ -2669,6 +2669,13 @@ static int ipa3_wwan_probe(struct platform_device *pdev)
+ 		ret = -ENOMEM;
+ 		goto alloc_netdev_err;
+ 	}
++	/*
++	 * Associate the virtual rmnet netdev with the IPA platform device so
++	 * udev/ModemManager can identify the Qualcomm SoC modem data port via
++	 * the "ipa" driver (77-mm-qcom-soc.rules matches DRIVERS=="ipa").
++	 */
++	if (ipa3_get_dma_dev())
++		SET_NETDEV_DEV(dev, ipa3_get_dma_dev());
+ 	rmnet_ipa3_ctx->wwan_priv = netdev_priv(dev);
+ 	memset(rmnet_ipa3_ctx->wwan_priv, 0,
+ 		sizeof(*(rmnet_ipa3_ctx->wwan_priv)));
